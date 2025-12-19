@@ -1,0 +1,97 @@
+# Touch configuration for 3-gang devices
+
+tx_ultimate_touch:
+  id: tx_touch
+  uart_id: touch_uart
+  gang_count: 3
+  vibrator_id: vibrator_output
+  
+  on_press:
+    - lambda: |-
+        ESP_LOGI("touch", "Press: button=%d, x=%d", touch.button, touch.x);
+    # Haptic feedback on press
+    - lambda: |-
+        id(tx_touch).vibrate(50);
+    # Notify Home Assistant
+    - homeassistant.event:
+        event: esphome.tx_ultimate_touch
+        data:
+          device: ${device_name}
+          type: press
+          button: !lambda 'return touch.button;'
+          position: !lambda 'return touch.x;'
+  
+  on_release:
+    - lambda: |-
+        ESP_LOGI("touch", "Release: button=%d", touch.button);
+    # LOCAL: Toggle the appropriate relay based on button (works without HA)
+    - if:
+        condition:
+          lambda: 'return touch.button == 1;'
+        then:
+          - switch.toggle: relay_1
+    - if:
+        condition:
+          lambda: 'return touch.button == 2;'
+        then:
+          - switch.toggle: relay_2
+    - if:
+        condition:
+          lambda: 'return touch.button == 3;'
+        then:
+          - switch.toggle: relay_3
+    # Notify Home Assistant
+    - homeassistant.event:
+        event: esphome.tx_ultimate_touch
+        data:
+          device: ${device_name}
+          type: release
+          button: !lambda 'return touch.button;'
+  
+  on_long_press_release:
+    - lambda: |-
+        ESP_LOGI("touch", "Long press release: button=%d", touch.button);
+    # Double vibration for long press feedback
+    - lambda: |-
+        id(tx_touch).vibrate_pattern(tx_ultimate_touch::patterns::double_tap());
+    # Notify Home Assistant
+    - homeassistant.event:
+        event: esphome.tx_ultimate_touch
+        data:
+          device: ${device_name}
+          type: long_press
+          button: !lambda 'return touch.button;'
+  
+  on_multi_touch:
+    - lambda: |-
+        ESP_LOGI("touch", "Multi-touch detected: %d fingers", touch.touch_count);
+    # Triple vibration for multi-touch
+    - lambda: |-
+        id(tx_touch).vibrate_pattern(tx_ultimate_touch::patterns::triple_tap());
+    # Notify Home Assistant
+    - homeassistant.event:
+        event: esphome.tx_ultimate_touch
+        data:
+          device: ${device_name}
+          type: multi_touch
+          touch_count: !lambda 'return touch.touch_count;'
+  
+  on_swipe_left:
+    - lambda: |-
+        ESP_LOGI("touch", "Swipe left");
+    # Notify Home Assistant
+    - homeassistant.event:
+        event: esphome.tx_ultimate_touch
+        data:
+          device: ${device_name}
+          type: swipe_left
+  
+  on_swipe_right:
+    - lambda: |-
+        ESP_LOGI("touch", "Swipe right");
+    # Notify Home Assistant
+    - homeassistant.event:
+        event: esphome.tx_ultimate_touch
+        data:
+          device: ${device_name}
+          type: swipe_right

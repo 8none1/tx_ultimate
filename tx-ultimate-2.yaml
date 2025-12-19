@@ -1,0 +1,9 @@
+# TX Ultimate Device 2 - Single Gang
+substitutions:
+  device_name: tx-ultimate-2
+  friendly_name: "TX Ultimate 2"
+
+packages:
+  base: !include common/base.yaml
+  relays: !include common/relays_1gang.yaml
+  touch: !include common/touch_1gang.yaml

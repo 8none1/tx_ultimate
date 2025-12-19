@@ -1,0 +1,21 @@
+# Relay configuration for 3-gang devices
+# GPIO18 = Relay 1, GPIO17 = Relay 2, GPIO27 = Relay 3
+
+switch:
+  - platform: gpio
+    id: relay_1
+    name: "Relay 1"
+    pin: 18
+    restore_mode: RESTORE_DEFAULT_OFF
+
+  - platform: gpio
+    id: relay_2
+    name: "Relay 2"
+    pin: 17
+    restore_mode: RESTORE_DEFAULT_OFF
+
+  - platform: gpio
+    id: relay_3
+    name: "Relay 3"
+    pin: 27
+    restore_mode: RESTORE_DEFAULT_OFF

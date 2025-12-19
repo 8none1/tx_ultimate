@@ -1,0 +1,170 @@
+# Common base configuration for all TX Ultimate devices
+# Optimized for minimal firmware size
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  platformio_options:
+    board_build.flash_mode: dio
+  # Reduce build size
+  min_version: "2024.6.0"
+
+# Compiler optimizations temporarily removed for debugging
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST: y
+      CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY: y
+      CONFIG_ESP32_REV_MIN_3: y
+      CONFIG_MBEDTLS_DYNAMIC_BUFFER: y
+      CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT: y
+      CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA: y
+      CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC: y
+      CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY: y
+      CONFIG_SPIRAM_RODATA: y
+    advanced:
+      loop_task_stack_size: 16384
+
+# Logging - DEBUG for troubleshooting, WARN for production
+# baud_rate 0 disables logging to serial (frees UART0)
+logger:
+  level: DEBUG
+  baud_rate: 0
+
+# Enable Home Assistant API
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Removed AP fallback and captive portal to save space
+  fast_connect: true
+  power_save_mode: NONE
+
+# mDNS for device discovery
+mdns:
+  disabled: false
+
+# Bluetooth Proxy for Home Assistant
+bluetooth_proxy:
+  active: true
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+
+# UART for touchpad MCU - TX=GPIO19, RX=GPIO22 (matches TX-Ultimate-Easy)
+# ESP-IDF auto-assigns UART bus based on pins
+uart:
+  id: touch_uart
+  tx_pin: GPIO19
+  rx_pin: GPIO22
+  baud_rate: 115200
+  rx_buffer_size: 256
+  # Debug disabled - was possibly interfering with component reading
+  # debug:
+  #   direction: RX
+  #   dummy_receiver: false
+  #   after:
+  #     timeout: 100ms
+  #     bytes: 15
+  #   sequence:
+  #     - lambda: UARTDebug::log_hex(direction, bytes, ' ');
+
+# Touch panel power control - GPIO5 (active low, must be ON for touch to work)
+switch:
+  - platform: gpio
+    id: touch_panel_power
+    name: "Touch Panel Power"
+    pin:
+      number: 5
+      inverted: true
+    restore_mode: ALWAYS_ON
+    internal: true
+
+# Custom touch component
+external_components:
+  - source:
+      type: local
+      path: whizzylabs/txultimate/components
+
+# Addressable LEDs (WS2812) - 28 LEDs on GPIO13
+light:
+  - platform: esp32_rmt_led_strip
+    id: led_strip
+    name: "LED Strip"
+    rgb_order: GRB
+    chipset: WS2812
+    pin: 13
+    num_leds: 28
+    default_transition_length: 0s
+    effects:
+      - addressable_rainbow:
+          name: "Rainbow"
+          speed: 10
+          width: 50
+      - addressable_color_wipe:
+          name: "Color Wipe"
+          colors:
+            - red: 100%
+              green: 0%
+              blue: 0%
+              num_leds: 1
+            - red: 0%
+              green: 0%
+              blue: 0%
+              num_leds: 1
+          add_led_interval: 100ms
+          reverse: false
+      - addressable_scan:
+          name: "Scan"
+          move_interval: 50ms
+          scan_width: 2
+      - addressable_twinkle:
+          name: "Twinkle"
+          twinkle_probability: 5%
+          progress_interval: 4ms
+      - addressable_fireworks:
+          name: "Fireworks"
+          update_interval: 32ms
+          spark_probability: 10%
+          use_random_color: true
+          fade_out_rate: 120
+      - addressable_lambda:
+          name: "Touch Feedback"
+          update_interval: 16ms
+          lambda: |-
+            static uint8_t pulse = 0;
+            static bool increasing = true;
+            
+            if (increasing) {
+              pulse += 15;
+              if (pulse >= 255) {
+                pulse = 255;
+                increasing = false;
+              }
+            } else {
+              pulse -= 15;
+              if (pulse <= 0) {
+                pulse = 0;
+                increasing = true;
+              }
+            }
+            
+            for (int i = 0; i < it.size(); i++) {
+              it[i] = Color(pulse, pulse, pulse);
+            }
+
+# Vibration motor - GPIO21
+output:
+  - platform: gpio
+    id: vibrator_output
+    pin: 21
