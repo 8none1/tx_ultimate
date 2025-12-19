@@ -103,13 +103,14 @@ These may be adjusted once hardware is confirmed.
 
 * Prefer **ESPHome-native features** over custom code
 * Keep custom C++:
-
   * Minimal
   * Well-documented
   * Focused on UART + touch semantics
 * Avoid “magic” behaviour hidden in YAML packages
 * Make behaviour explicit and debuggable
 * Treat this as a potential **upstream-quality driver**, even if it never gets upstreamed
+
+We are using the IDF framework only.
 
 ---
 
