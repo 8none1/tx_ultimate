@@ -1,9 +1,36 @@
-# TX Ultimate Device 3 - Triple Gang
+# TX Ultimate - 3-gang
 substitutions:
-  device_name: tx-ultimate-3
-  friendly_name: "TX Ultimate 3"
+  device_name: tx-ultimate
+  friendly_name: "TX Ultimate"
+  gang_count: "3"
 
 packages:
   base: !include common/base.yaml
-  relays: !include common/relays_3gang.yaml
-  touch: !include common/touch_3gang.yaml
+  touch: !include common/touch_multigang.yaml
+
+# Relays - GPIO18, GPIO17, GPIO27
+switch:
+  - platform: gpio
+    id: relay_1
+    name: "Relay 1"
+    pin: 18
+    restore_mode: RESTORE_DEFAULT_OFF
+
+  - platform: gpio
+    id: relay_2
+    name: "Relay 2"
+    pin: 17
+    restore_mode: RESTORE_DEFAULT_OFF
+
+  - platform: gpio
+    id: relay_3
+    name: "Relay 3"
+    pin: 27
+    restore_mode: RESTORE_DEFAULT_OFF
+
+ota:
+  platform: esphome
+  password: !secret ota_password
+
+logger:
+  level: DEBUG

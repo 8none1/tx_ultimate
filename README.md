@@ -5,16 +5,29 @@ Custom ESPHome firmware for the **Sonoff TX Ultimate** smart wall switch featuri
 - ✅ Native addressable LED control (WS2812) via Home Assistant
 - ✅ Custom UART-based touchpad driver
 - ✅ Bluetooth Proxy for Home Assistant
-- ✅ Relay control (1-4 gang support)
+- ✅ Relay control (1-3 gang support)
 - ✅ ESP-IDF framework for stability
+
+## Design Philosophy
+
+This firmware is designed to be a **simple, fast, and reliable light switch**. The primary goal is instant relay response on touch - just like a traditional wall switch.
+
+While the touch hardware supports gestures like swipes and long presses, this firmware intentionally keeps local relay control simple:
+- **Tap to toggle** - That's it. Touch a button, the relay toggles immediately.
+- **No gesture-based relay control** - Swipes and long presses don't control relays locally.
+- **Events for Home Assistant** - All touch events (including swipes and long presses) are sent to Home Assistant as events, so you can build automations if needed.
+
+This approach prioritizes reliability and responsiveness over complexity. A light switch should just work.
+
+The firmware also includes **Bluetooth Proxy** support, extending your Home Assistant BLE coverage throughout your home. The ESP-IDF framework provides rock-solid stability for 24/7 operation.
 
 ## Features
 
 ### Touch Control
 The TX Ultimate uses a separate MCU for touch input, communicating over UART. This firmware includes a custom ESPHome component that:
 - Parses UART frames (0xAA 0x55 header protocol)
-- Maps touch events to relay toggles
-- Supports short press events (long press and swipes planned)
+- Maps touch events to relay toggles with instant response
+- Sends all touch events (press, release, long press, multi-touch, swipes) to Home Assistant
 
 ### LED Strip
 The built-in WS2812 LEDs are exposed as a single addressable light entity with:
@@ -29,16 +42,17 @@ Acts as a Bluetooth proxy for Home Assistant, extending your BLE coverage.
 
 | Function | GPIO | Notes |
 |----------|------|-------|
-| Touch UART RX | GPIO19 | From touch MCU |
-| Touch UART TX | GPIO22 | To touch MCU |
-| WS2812 LEDs | GPIO13 | ~28 LEDs |
+| Touch UART TX | GPIO19 | To touch MCU |
+| Touch UART RX | GPIO22 | From touch MCU |
+| Touch Panel Power | GPIO5 | Active LOW |
+| WS2812 LEDs | GPIO13 | 28 LEDs |
+| Vibration Motor | GPIO21 | Haptic feedback |
 | Relay 1 | GPIO18 | |
 | Relay 2 | GPIO17 | |
 | Relay 3 | GPIO27 | |
 | Relay 4 | GPIO23 | Model dependent |
-| Status LED | GPIO2 | Onboard |
 
-> ⚠️ Pin assignments may vary by model. Verify with your specific hardware.
+> Pin assignments may vary by model. Verify with your specific hardware.
 
 ## Installation
 
@@ -82,24 +96,21 @@ Acts as a Bluetooth proxy for Home Assistant, extending your BLE coverage.
    esphome upload tx-ultimate-1.yaml
    ```
 
-   Repeat for each device (`tx-ultimate-2.yaml`, `tx-ultimate-3.yaml`).
+   Repeat for each device (`tx-ultimate-3.yaml`, etc.).
 
 ## Project Structure
 
-```
+```text
 .
 ├── README.md
-├── tx-ultimate-1.yaml            # Device 1 config (1-gang)
-├── tx-ultimate-2.yaml            # Device 2 config (1-gang)
-├── tx-ultimate-3.yaml            # Device 3 config (3-gang)
+├── tx-ultimate-1.yaml            # 1-gang device config
+├── tx-ultimate-3.yaml            # 3-gang device config
 ├── secrets.yaml.example          # Template for secrets
 ├── secrets.yaml                  # Your secrets (git-ignored)
 ├── common/
 │   ├── base.yaml                 # Shared base configuration
-│   ├── relays_1gang.yaml         # 1-gang relay config
-│   ├── relays_3gang.yaml         # 3-gang relay config
-│   ├── touch_1gang.yaml          # 1-gang touch mapping
-│   └── touch_3gang.yaml          # 3-gang touch mapping
+│   ├── touch.yaml                # 1-gang touch config
+│   └── touch_multigang.yaml      # Multi-gang (2/3/4) touch config
 └── components/
     └── tx_ultimate_touch/
         ├── __init__.py           # ESPHome component registration
@@ -114,45 +125,56 @@ Acts as a Bluetooth proxy for Home Assistant, extending your BLE coverage.
 Each device has its own YAML file that uses shared configurations via `!include`:
 
 ```yaml
-# tx-ultimate-1.yaml (example)
+# tx-ultimate-1.yaml (1-gang example)
 substitutions:
-  device_name: tx-ultimate-1
-  friendly_name: "TX Ultimate 1"
-  num_leds: "28"
+  device_name: tx-ultimate
+  friendly_name: "TX Ultimate"
+  gang_count: "1"
 
 packages:
   base: !include common/base.yaml
-  relays: !include common/relays_1gang.yaml
-  touch: !include common/touch_1gang.yaml
+  touch: !include common/touch.yaml
+
+# Relay defined inline
+switch:
+  - platform: gpio
+    id: relay_1
+    name: "Relay 1"
+    pin: 18
+    restore_mode: RESTORE_DEFAULT_OFF
 ```
 
 ### Adding More Gang Variants
 
 To add a 2-gang or 4-gang device:
 
-1. Create `common/relays_2gang.yaml` with the relay definitions
-2. Create `common/touch_2gang.yaml` with the touch mappings
-3. Create a new device YAML that includes them
+1. Create a new device YAML file (e.g., `tx-ultimate-2.yaml`)
+2. Set `gang_count` substitution appropriately
+3. Use `touch_multigang.yaml` for multi-gang devices
+4. Define the relays inline with the correct GPIO pins
 
 ### Customizing Touch Behavior
 
-The `on_press` automation receives the touch channel as `x`:
+Touch events provide a `touch` object with button number and position:
 
 ```yaml
 tx_ultimate_touch:
-  uart_id: touch_uart
+  uart_id: uart_touch
+  gang_count: 1
+  vibrator_id: vibrator_output
+
   on_press:
-    - logger.log:
-        format: "Touch on channel %d"
-        args: ['x']
-    - if:
-        condition:
-          lambda: 'return x == 1;'
-        then:
-          - switch.toggle: relay_1
-          - light.turn_on:
-              id: led_strip
-              effect: "Touch Feedback"
+    - lambda: 'ESP_LOGD("touch", "Press: btn=%d x=%d", touch.button, touch.x);'
+
+  on_release:
+    - switch.toggle: relay_1
+
+  on_long_press_release:
+    - homeassistant.event:
+        event: esphome.tx_ultimate_touch
+        data:
+          type: long_press
+          button: !lambda 'return touch.button;'
 ```
 
 ### LED Effects
@@ -161,7 +183,7 @@ Add custom effects using `addressable_lambda`:
 
 ```yaml
 light:
-  - platform: neopixelbus
+  - platform: esp32_rmt_led_strip
     # ...
     effects:
       - addressable_lambda:
@@ -194,10 +216,11 @@ The component will log all received UART data, making it easy to reverse-enginee
 - [x] Basic touch → relay mapping
 - [x] Addressable LED support
 - [x] Bluetooth Proxy
-- [ ] Long press detection
-- [ ] Swipe gesture support
+- [x] Long press detection
+- [x] Swipe gesture support
+- [x] Multi-touch detection
+- [x] Haptic feedback (vibration motor)
 - [ ] Per-button LED segmentation
-- [ ] Touch feedback with state restoration
 - [ ] Energy monitoring (if hardware supports)
 
 ## Contributing
