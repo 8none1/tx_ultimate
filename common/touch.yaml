@@ -1,15 +1,16 @@
-# Touch configuration for 3-gang devices
+# Touch configuration for 1-gang TX Ultimate devices
+# For multi-gang, use touch_multigang.yaml
 
 tx_ultimate_touch:
   id: tx_touch
   uart_id: uart_touch
-  gang_count: 3
+  gang_count: 1
   vibrator_id: vibrator_output
   
   on_press:
     - lambda: |-
         ESP_LOGD("touch", "Press: btn=%d x=%d", touch.button, touch.x);
-        if (id(vibration_enabled)) id(tx_touch).vibrate(50);
+        if (id(vibration_enabled)) id(tx_touch).vibrate(30);
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:
@@ -19,12 +20,8 @@ tx_ultimate_touch:
           position: !lambda 'return touch.x;'
   
   on_release:
-    - lambda: |-
-        ESP_LOGD("touch", "Release: btn=%d", touch.button);
-        // Toggle appropriate relay
-        if (touch.button == 1) id(relay_1).toggle();
-        else if (touch.button == 2) id(relay_2).toggle();
-        else if (touch.button == 3) id(relay_3).toggle();
+    - lambda: 'ESP_LOGD("touch", "Release: btn=%d", touch.button);'
+    - switch.toggle: relay_1
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:

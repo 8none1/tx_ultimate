@@ -88,6 +88,8 @@ class TxUltimateTouchComponent : public Component, public uart::UARTDevice {
 
  protected:
   void process_frame_();
+  int get_touch_state_();
+  int get_touch_position_();
   uint8_t position_to_button_(uint8_t pos) const;
   void update_vibration_();
 
@@ -97,8 +99,8 @@ class TxUltimateTouchComponent : public Component, public uart::UARTDevice {
   // Hardware
   output::BinaryOutput *vibrator_{nullptr};
   
-  // UART buffer
-  uint8_t buf_[FRAME_SIZE];
+  // UART buffer (15 bytes like reference implementation)
+  uint8_t buf_[15];
   uint8_t idx_{0};
   
   // Vibration state

@@ -20,18 +20,59 @@ void TxUltimateTouchComponent::loop() {
   // Vibration state machine
   if (vib_active_) update_vibration_();
   
-  // Read UART - optimized inline processing
+  // Read UART - following reference implementation exactly
   while (this->available()) {
     uint8_t byte = this->read();
     
-    // On header byte, process previous frame and reset
+    // On header byte (0xAA = 170), process previous frame and reset
     if (byte == FRAME_HEADER_0) {
       if (idx_ >= 7) process_frame_();
       idx_ = 0;
     }
     
-    // Store byte
-    if (idx_ < FRAME_SIZE) buf_[idx_++] = byte;
+    // Store byte in buffer (15 bytes like reference)
+    if (idx_ < 15) buf_[idx_++] = byte;
+  }
+}
+
+// Get touch state - matches reference implementation EXACTLY
+int TxUltimateTouchComponent::get_touch_state_() {
+  int state = buf_[4];
+  
+  // If raw state is PRESS (2) but buf_[5] != 0, it's actually RELEASE
+  if (state == TOUCH_STATE_PRESS && buf_[5] != 0) {
+    state = TOUCH_STATE_RELEASE;
+  }
+  
+  // If raw state is RELEASE (1) and buf_[5] == 11, it's MULTI_TOUCH
+  if (state == TOUCH_STATE_RELEASE && buf_[5] == TOUCH_STATE_MULTI_TOUCH) {
+    state = TOUCH_STATE_MULTI_TOUCH;
+  }
+  
+  // If raw state is SWIPE (3), check buf_[5] for direction
+  if (state == TOUCH_STATE_SWIPE) {
+    if (buf_[5] == TOUCH_STATE_SWIPE_RIGHT) {
+      state = TOUCH_STATE_SWIPE_RIGHT;
+    } else if (buf_[5] == TOUCH_STATE_SWIPE_LEFT) {
+      state = TOUCH_STATE_SWIPE_LEFT;
+    }
+  }
+  
+  return state;
+}
+
+// Get touch position - matches reference implementation EXACTLY
+int TxUltimateTouchComponent::get_touch_position_() {
+  int raw_state = buf_[4];  // Use RAW state from buffer, not interpreted state
+  
+  // Reference: position is in buf_[5] for RELEASE, ALL_FIELDS, SWIPE
+  // Position is in buf_[6] for PRESS and default
+  switch (raw_state) {
+    case TOUCH_STATE_RELEASE:      // raw 1
+      return buf_[5];
+    default:
+      // PRESS (2) and SWIPE (3) use buf_[6]
+      return buf_[6];
   }
 }
 
@@ -40,27 +81,32 @@ void TxUltimateTouchComponent::process_frame_() {
   if (buf_[0] != FRAME_HEADER_0 || buf_[1] != FRAME_HEADER_1 ||
       buf_[2] != 0x01 || buf_[3] != 0x02) return;
   
-  uint8_t state = buf_[4];
-  uint8_t data = buf_[5];
-  uint8_t pos = buf_[6];
+  // Debug: log raw frame bytes
+  ESP_LOGD(TAG, "Frame: %02X %02X %02X %02X %02X %02X %02X %02X", 
+           buf_[0], buf_[1], buf_[2], buf_[3], buf_[4], buf_[5], buf_[6], buf_[7]);
   
-  // Interpret state (TX-Ultimate-Easy logic)
-  if (state == TOUCH_STATE_PRESS && data != 0) state = TOUCH_STATE_RELEASE;
-  if (state == TOUCH_STATE_RELEASE && data == TOUCH_STATE_MULTI_TOUCH) state = TOUCH_STATE_MULTI_TOUCH;
-  if (state == TOUCH_STATE_SWIPE) state = data;  // data contains actual swipe direction
+  // Get interpreted state (using reference logic)
+  int state = get_touch_state_();
   
   // Validate state
   if (state != TOUCH_STATE_PRESS && state != TOUCH_STATE_RELEASE &&
       state != TOUCH_STATE_SWIPE_LEFT && state != TOUCH_STATE_SWIPE_RIGHT &&
       state != TOUCH_STATE_MULTI_TOUCH) return;
   
-  // Get position
-  uint8_t position = (state == TOUCH_STATE_PRESS) ? pos : data;
+  // Get position (using reference logic)
+  int position = get_touch_position_();
   
-  // Long press detection
+  // Debug: log raw vs interpreted
+  ESP_LOGD(TAG, "Raw: buf[4]=%d buf[5]=%d buf[6]=%d -> state=%d pos=%d", 
+           buf_[4], buf_[5], buf_[6], state, position);
+  
+  // Validate position (reference: allow negative only for multi-touch)
+  if (position < 0 && state != TOUCH_STATE_MULTI_TOUCH) return;
+  
+  // Long press detection - position >= 17 means long press
   bool long_press = false;
-  if (state == TOUCH_STATE_RELEASE && position > LONG_PRESS_OFFSET) {
-    position -= LONG_PRESS_OFFSET;
+  if (state == TOUCH_STATE_RELEASE && position >= 17) {
+    position -= 16;
     long_press = true;
   }
   
@@ -74,40 +120,46 @@ void TxUltimateTouchComponent::process_frame_() {
   tp.state = state;
   tp.is_long_press = long_press;
   tp.button = position_to_button_(position);
-  tp.touch_count = 1;
+  tp.touch_count = (state == TOUCH_STATE_MULTI_TOUCH) ? 2 : 1;
   
-  // Multi-touch: the bitmap in bytes 6-7 represents active touch positions
-  // but is unreliable for counting actual fingers (often shows noise).
-  // Just report 2 for any multi-touch event like TX-Ultimate-Easy does.
-  if (state == TOUCH_STATE_MULTI_TOUCH) {
-    tp.touch_count = 2;  // Fixed value - hardware doesn't reliably count fingers
-  }
-  
-  // Fire appropriate trigger
+  // Log and fire appropriate trigger
   switch (state) {
     case TOUCH_STATE_PRESS:
+      ESP_LOGD(TAG, "Press (x=%d, btn=%d)", tp.x, tp.button);
       press_trigger_.trigger(tp);
       break;
     case TOUCH_STATE_RELEASE:
-      (long_press ? long_press_trigger_ : release_trigger_).trigger(tp);
+      if (long_press) {
+        ESP_LOGD(TAG, "Long Press (x=%d, btn=%d)", tp.x, tp.button);
+        long_press_trigger_.trigger(tp);
+      } else {
+        ESP_LOGD(TAG, "Release FIRING: x=%d btn=%d state=%d", tp.x, tp.button, tp.state);
+        ESP_LOGD(TAG, "  TouchPoint addr=%p x_addr=%p btn_addr=%p", 
+                 (void*)&tp, (void*)&tp.x, (void*)&tp.button);
+        release_trigger_.trigger(tp);
+      }
       break;
     case TOUCH_STATE_SWIPE_LEFT:
+      ESP_LOGD(TAG, "Swipe Left (x=%d)", tp.x);
       swipe_left_trigger_.trigger(tp);
       break;
     case TOUCH_STATE_SWIPE_RIGHT:
+      ESP_LOGD(TAG, "Swipe Right (x=%d)", tp.x);
       swipe_right_trigger_.trigger(tp);
       break;
     case TOUCH_STATE_MULTI_TOUCH:
+      ESP_LOGD(TAG, "Multi Touch");
       multi_touch_trigger_.trigger(tp);
       break;
   }
 }
 
-// Lookup table for position->button mapping (faster than division)
-// Index 0 unused, positions 1-10 map to buttons for each gang count
-static const uint8_t BUTTON_MAP_2[11] = {1, 1,1,1,1,1, 2,2,2,2,2};  // 2-gang
-static const uint8_t BUTTON_MAP_3[11] = {1, 1,1,1, 2,2,2, 3,3,3,3}; // 3-gang
-static const uint8_t BUTTON_MAP_4[11] = {1, 1,1,1, 2,2, 3,3,3, 4,4}; // 4-gang
+// Lookup table for position->button mapping
+// Per TX-Ultimate-Easy docs: x=1 (LEFT) to x=10 (RIGHT)
+// Button 1 = LEFT relay, Button 3 = RIGHT relay
+static const uint8_t BUTTON_MAP_2[11] = {1, 1,1,1,1,1, 2,2,2,2,2};  // 2-gang: 1-5→btn1, 6-10→btn2
+static const uint8_t BUTTON_MAP_3[11] = {1, 1,1,1, 2,2,2, 3,3,3,3}; // 3-gang: 1-3→btn1, 4-6→btn2, 7-10→btn3
+static const uint8_t BUTTON_MAP_4[11] = {1, 1,1, 2,2, 3,3,3, 4,4,4}; // 4-gang
 
 uint8_t TxUltimateTouchComponent::position_to_button_(uint8_t pos) const {
   if (pos == 0 || pos > 10) return 1;

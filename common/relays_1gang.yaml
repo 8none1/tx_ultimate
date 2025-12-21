@@ -1,9 +1,0 @@
-# Relay configuration for 1-gang devices
-# GPIO18 = Relay 1
-
-switch:
-  - platform: gpio
-    id: relay_1
-    name: "Relay 1"
-    pin: 18
-    restore_mode: RESTORE_DEFAULT_OFF

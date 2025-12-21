@@ -1,15 +1,19 @@
-# Touch configuration for 1-gang devices
+# Touch configuration for multi-gang (2/3/4) TX Ultimate devices
+# Requires ${gang_count} substitution and relay_1, relay_2, relay_3 (and relay_4 for 4-gang)
 
 tx_ultimate_touch:
   id: tx_touch
   uart_id: uart_touch
-  gang_count: 1
+  gang_count: ${gang_count}
   vibrator_id: vibrator_output
   
   on_press:
     - lambda: |-
-        ESP_LOGD("touch", "Press: btn=%d x=%d", touch.button, touch.x);
+        ESP_LOGD("touch", "PRESS: btn=%d x=%d", touch.button, touch.x);
         if (id(vibration_enabled)) id(tx_touch).vibrate(30);
+        if (touch.button == 1) id(relay_1).toggle();
+        else if (touch.button == 2) id(relay_2).toggle();
+        else if (touch.button == 3) id(relay_3).toggle();
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:
@@ -19,21 +23,12 @@ tx_ultimate_touch:
           position: !lambda 'return touch.x;'
   
   on_release:
-    - lambda: |-
-        ESP_LOGD("touch", "Release: btn=%d", touch.button);
-    - switch.toggle: relay_1
-    - homeassistant.event:
-        event: esphome.tx_ultimate_touch
-        data:
-          device: ${device_name}
-          type: release
-          button: !lambda 'return touch.button;'
+    - lambda: 'ESP_LOGD("touch", "Release: btn=%d (ignored)", touch.button);'
   
   on_long_press_release:
     - lambda: |-
         ESP_LOGD("touch", "Long press: btn=%d", touch.button);
         if (id(vibration_enabled)) id(tx_touch).vibrate_pattern(tx_ultimate_touch::patterns::double_tap());
-    - switch.toggle: relay_1
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:
@@ -45,7 +40,6 @@ tx_ultimate_touch:
     - lambda: |-
         ESP_LOGD("touch", "Multi-touch: %d", touch.touch_count);
         if (id(vibration_enabled)) id(tx_touch).vibrate_pattern(tx_ultimate_touch::patterns::triple_tap());
-    - switch.toggle: relay_1
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:
@@ -55,7 +49,6 @@ tx_ultimate_touch:
   
   on_swipe_left:
     - lambda: 'ESP_LOGD("touch", "Swipe left");'
-    - switch.toggle: relay_1
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:
@@ -64,7 +57,6 @@ tx_ultimate_touch:
   
   on_swipe_right:
     - lambda: 'ESP_LOGD("touch", "Swipe right");'
-    - switch.toggle: relay_1
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:
