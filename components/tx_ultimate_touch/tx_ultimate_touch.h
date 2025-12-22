@@ -102,6 +102,7 @@ class TxUltimateTouchComponent : public Component, public uart::UARTDevice {
   // UART buffer (15 bytes like reference implementation)
   uint8_t buf_[15];
   uint8_t idx_{0};
+  bool frame_processed_{false};
   
   // Vibration state
   VibrationPattern pattern_;

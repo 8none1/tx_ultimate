@@ -44,6 +44,7 @@ tx_ultimate_touch:
     - lambda: |-
         ESP_LOGD("touch", "Multi-touch: %d", touch.touch_count);
         if (id(vibration_enabled)) id(tx_touch).vibrate_pattern(tx_ultimate_touch::patterns::triple_tap());
+    - switch.toggle: relay_1
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:
@@ -53,6 +54,7 @@ tx_ultimate_touch:
   
   on_swipe_left:
     - lambda: 'ESP_LOGD("touch", "Swipe left");'
+    - switch.toggle: relay_1
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:
@@ -61,6 +63,7 @@ tx_ultimate_touch:
   
   on_swipe_right:
     - lambda: 'ESP_LOGD("touch", "Swipe right");'
+    - switch.toggle: relay_1
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:

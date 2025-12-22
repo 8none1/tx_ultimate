@@ -7,6 +7,15 @@ esphome:
   platformio_options:
     board_build.flash_mode: dio
   min_version: "2024.6.0"
+  on_boot:
+    priority: 600  # After hardware init but before components
+    then:
+      - lambda: |-
+          // Clear any stale state on boot
+          id(pending_button) = 0;
+          id(touch_session_active) = false;
+          ESP_LOGW("touch", "Boot: cleared pending_button=%d, touch_session_active=%d", 
+                   id(pending_button), id(touch_session_active));
 
 # Compiler optimizations temporarily removed for debugging
 esp32:
@@ -62,11 +71,23 @@ uart:
     baud_rate: 115200
     rx_buffer_size: 256
 
-# Global for vibration enabled state (used by touch handlers)
+# Globals for touch handlers
 globals:
   - id: vibration_enabled
     type: bool
     restore_value: true
+    initial_value: 'false'
+  - id: last_special_touch
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: pending_button
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: touch_session_active
+    type: bool
+    restore_value: false
     initial_value: 'false'
 
 # Switches

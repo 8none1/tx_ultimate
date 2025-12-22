@@ -7,6 +7,17 @@ namespace tx_ultimate_touch {
 static const char *const TAG = "tx_touch";
 
 void TxUltimateTouchComponent::setup() {
+  // Flush any stale data from UART buffer on startup
+  int flushed = 0;
+  while (this->available()) {
+    this->read();
+    flushed++;
+  }
+  if (flushed > 0) {
+    ESP_LOGW(TAG, "Flushed %d stale bytes from UART buffer on startup", flushed);
+  }
+  idx_ = 0;  // Reset buffer index
+  frame_processed_ = false;
   ESP_LOGCONFIG(TAG, "TX Ultimate Touch ready (gang=%d)", gang_count_);
 }
 
@@ -20,18 +31,27 @@ void TxUltimateTouchComponent::loop() {
   // Vibration state machine
   if (vib_active_) update_vibration_();
   
-  // Read UART - following reference implementation exactly
+  // Read UART and process frames immediately when complete
   while (this->available()) {
     uint8_t byte = this->read();
     
-    // On header byte (0xAA = 170), process previous frame and reset
+    // On header byte (0xAA), start new frame
     if (byte == FRAME_HEADER_0) {
-      if (idx_ >= 7) process_frame_();
       idx_ = 0;
+      frame_processed_ = false;
     }
     
-    // Store byte in buffer (15 bytes like reference)
-    if (idx_ < 15) buf_[idx_++] = byte;
+    // Store byte in buffer
+    if (idx_ < 15) {
+      buf_[idx_++] = byte;
+    }
+    
+    // Process frame as soon as we have 8 bytes (minimum valid frame)
+    // Frame format: AA 55 01 02 [state] [data] [pos] [checksum]
+    if (idx_ >= 8 && !frame_processed_) {
+      process_frame_();
+      frame_processed_ = true;
+    }
   }
 }
 
