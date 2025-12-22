@@ -9,28 +9,11 @@ tx_ultimate_touch:
   
   on_press:
     - lambda: |-
-        // Record pending button - actual toggle happens on release
-        // This allows swipes to be detected without triggering individual buttons
-        static int event_counter = 0;
-        event_counter++;
-        
-        // Debounce: ignore spurious press events within 500ms of multi-touch/swipe
+        // Debounce: ignore spurious press after multi-touch/swipe
         uint32_t now = millis();
-        uint32_t last = id(last_special_touch);
-        if (last > 0 && (now - last) < 500) {
-          ESP_LOGW("touch", "=== EVENT #%d: PRESS (IGNORED - debounce %dms) ===", 
-                   event_counter, (int)(now - last));
-          return;
-        }
+        if (id(last_special_touch) > 0 && (now - id(last_special_touch)) < 500) return;
         
-        ESP_LOGW("touch", "=== EVENT #%d: PRESS ===", event_counter);
-        ESP_LOGW("touch", "  Received: btn=%d x=%d, session_active=%d", touch.button, touch.x, id(touch_session_active));
-        ESP_LOGW("touch", "  Recording pending_button=%d (was %d)", touch.button, id(pending_button));
-        
-        // Mark session as active (first press after boot)
-        id(touch_session_active) = true;
-        
-        // Only record first press (don't update if finger slides to another zone)
+        // Record pending button (toggle happens on release for swipe detection)
         if (id(pending_button) == 0) {
           id(pending_button) = touch.button;
           if (id(vibration_enabled)) id(tx_touch).vibrate(30);
@@ -45,48 +28,19 @@ tx_ultimate_touch:
   
   on_release:
     - lambda: |-
-        static int release_counter = 0;
-        release_counter++;
-        
         int pending = id(pending_button);
-        bool session = id(touch_session_active);
-        ESP_LOGW("touch", "=== EVENT #%d: RELEASE ===", release_counter);
-        ESP_LOGW("touch", "  Received: btn=%d, pending_button=%d, session_active=%d", touch.button, pending, session);
-        
-        // Clear pending button
         id(pending_button) = 0;
         
-        // If session not active (stale release from before boot), ignore
-        if (!session) {
-          ESP_LOGW("touch", "  Session not active - ignoring stale release");
-          return;
-        }
+        // No pending = swipe/multi-touch already handled it
+        if (pending == 0) return;
         
-        // If no pending button (cleared by swipe/multi-touch), do nothing
-        if (pending == 0) {
-          ESP_LOGW("touch", "  No pending button - ignoring (swipe/multi-touch handled it)");
-          return;
-        }
-        
-        ESP_LOGW("touch", "  BEFORE: R1=%d R2=%d R3=%d", id(relay_1).state, id(relay_2).state, id(relay_3).state);
-        if (pending == 1) {
-          ESP_LOGW("touch", "  ACTION: toggle relay_1");
-          id(relay_1).toggle();
-        } else if (pending == 2) {
-          ESP_LOGW("touch", "  ACTION: toggle relay_2");
-          id(relay_2).toggle();
-        } else if (pending == 3) {
-          ESP_LOGW("touch", "  ACTION: toggle relay_3");
-          id(relay_3).toggle();
-        }
-        ESP_LOGW("touch", "  AFTER: R1=%d R2=%d R3=%d", id(relay_1).state, id(relay_2).state, id(relay_3).state);
+        // Toggle the appropriate relay
+        if (pending == 1) id(relay_1).toggle();
+        else if (pending == 2) id(relay_2).toggle();
+        else if (pending == 3) id(relay_3).toggle();
   
   on_long_press_release:
     - lambda: |-
-        static int longpress_counter = 0;
-        longpress_counter++;
-        ESP_LOGW("touch", "=== EVENT #%d: LONG_PRESS ===", longpress_counter);
-        ESP_LOGW("touch", "  Received: btn=%d", touch.button);
         if (id(vibration_enabled)) id(tx_touch).vibrate_pattern(tx_ultimate_touch::patterns::double_tap());
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
@@ -97,20 +51,20 @@ tx_ultimate_touch:
   
   on_multi_touch:
     - lambda: |-
-        static int multi_counter = 0;
-        multi_counter++;
-        // Clear pending button and set debounce timestamp
         id(pending_button) = 0;
         id(last_special_touch) = millis();
-        ESP_LOGW("touch", "=== EVENT #%d: MULTI_TOUCH ===", multi_counter);
-        ESP_LOGW("touch", "  Received: touch_count=%d", touch.touch_count);
-        ESP_LOGW("touch", "  BEFORE: R1=%d R2=%d R3=%d", id(relay_1).state, id(relay_2).state, id(relay_3).state);
         if (id(vibration_enabled)) id(tx_touch).vibrate_pattern(tx_ultimate_touch::patterns::triple_tap());
-        ESP_LOGW("touch", "  ACTION: toggle all relays");
-        id(relay_1).toggle();
-        id(relay_2).toggle();
-        id(relay_3).toggle();
-        ESP_LOGW("touch", "  AFTER: R1=%d R2=%d R3=%d", id(relay_1).state, id(relay_2).state, id(relay_3).state);
+        // Master switch: any ON → all OFF, all OFF → all ON
+        bool any_on = id(relay_1).state || id(relay_2).state || id(relay_3).state;
+        if (any_on) {
+          id(relay_1).turn_off();
+          id(relay_2).turn_off();
+          id(relay_3).turn_off();
+        } else {
+          id(relay_1).turn_on();
+          id(relay_2).turn_on();
+          id(relay_3).turn_on();
+        }
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:
@@ -120,19 +74,12 @@ tx_ultimate_touch:
   
   on_swipe_left:
     - lambda: |-
-        static int swipe_left_counter = 0;
-        swipe_left_counter++;
-        // Clear pending button and set debounce timestamp
         id(pending_button) = 0;
         id(last_special_touch) = millis();
-        ESP_LOGW("touch", "=== EVENT #%d: SWIPE_LEFT ===", swipe_left_counter);
-        ESP_LOGW("touch", "  BEFORE: R1=%d R2=%d R3=%d", id(relay_1).state, id(relay_2).state, id(relay_3).state);
         if (id(vibration_enabled)) id(tx_touch).vibrate_pattern(tx_ultimate_touch::patterns::double_tap());
-        ESP_LOGW("touch", "  ACTION: toggle all relays");
         id(relay_1).toggle();
         id(relay_2).toggle();
         id(relay_3).toggle();
-        ESP_LOGW("touch", "  AFTER: R1=%d R2=%d R3=%d", id(relay_1).state, id(relay_2).state, id(relay_3).state);
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:
@@ -141,19 +88,12 @@ tx_ultimate_touch:
   
   on_swipe_right:
     - lambda: |-
-        static int swipe_right_counter = 0;
-        swipe_right_counter++;
-        // Clear pending button and set debounce timestamp
         id(pending_button) = 0;
         id(last_special_touch) = millis();
-        ESP_LOGW("touch", "=== EVENT #%d: SWIPE_RIGHT ===", swipe_right_counter);
-        ESP_LOGW("touch", "  BEFORE: R1=%d R2=%d R3=%d", id(relay_1).state, id(relay_2).state, id(relay_3).state);
         if (id(vibration_enabled)) id(tx_touch).vibrate_pattern(tx_ultimate_touch::patterns::double_tap());
-        ESP_LOGW("touch", "  ACTION: toggle all relays");
         id(relay_1).toggle();
         id(relay_2).toggle();
         id(relay_3).toggle();
-        ESP_LOGW("touch", "  AFTER: R1=%d R2=%d R3=%d", id(relay_1).state, id(relay_2).state, id(relay_3).state);
     - homeassistant.event:
         event: esphome.tx_ultimate_touch
         data:
